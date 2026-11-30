@@ -35,6 +35,15 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
       -o /out/doupro \
       ./cmd/doupro
 
+# Owned by the doupro user ahead of time so the final stage's VOLUME
+# mountpoint already carries the right ownership: Docker initializes a
+# brand-new named/anonymous volume by copying the image directory it's
+# mounted over, so baking this in here means doupro can write to /data
+# straight away, with no manual chown step needed by the caller (see the
+# docker-compose.yml / README.md workarounds this is meant to make
+# unnecessary in the common case).
+RUN mkdir -p /data && chown 1000:1000 /data
+
 ## ---- Final stage -------------------------------------------------------------
 FROM gcr.io/distroless/static-debian12:nonroot AS final
 
@@ -48,6 +57,7 @@ COPY --from=build /etc/group /etc/group
 COPY --from=build /out/doupro /usr/local/bin/doupro
 COPY --from=build /src/web/static /web/static
 COPY --from=build /src/web/templates /web/templates
+COPY --from=build --chown=1000:1000 /data /data
 
 USER doupro:doupro
 

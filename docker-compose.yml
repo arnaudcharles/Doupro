@@ -1,8 +1,23 @@
 services:
+  # Belt-and-suspenders: the image itself now ships /data pre-owned by the
+  # non-root "doupro" user (uid/gid 1000, see Dockerfile), so a brand-new
+  # named volume is writable from the first boot without this. Kept as a
+  # safety net for cases that bypass that (an existing volume restored from
+  # elsewhere with the wrong ownership, a registry mirror that stripped
+  # layer ownership, etc.) — runs once per `up` and exits immediately.
+  doupro-init:
+    image: busybox:latest
+    command: ["chown", "-R", "1000:1000", "/data"]
+    volumes:
+      - doupro_data:/data
+
   doupro:
     image: sharlihe/doupro:latest
     container_name: doupro
     restart: unless-stopped
+    depends_on:
+      doupro-init:
+        condition: service_completed_successfully
     labels:
       # Stable identity for safe self-update; names and Docker IDs may change.
       doupro.instance: "true"

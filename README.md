@@ -87,6 +87,12 @@ Image: [`sharlihe/doupro`](https://hub.docker.com/r/sharlihe/doupro) on Docker H
 ### `docker run`
 
 ```bash
+# Optional: the image ships /data pre-owned by doupro's non-root user (uid
+# 1000), so a brand-new named volume is writable from the first boot
+# without this. Only needed if you're reusing a volume whose ownership
+# came from somewhere else.
+docker run --rm -v doupro_data:/data busybox chown -R 1000:1000 /data
+
 docker run -d \
   --name doupro \
   --restart unless-stopped \
