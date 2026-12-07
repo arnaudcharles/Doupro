@@ -8,6 +8,7 @@ package web
 
 import (
 	"bytes"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"net/http"
@@ -199,6 +200,51 @@ type containerView struct {
 	CrashCount      int
 	CrashThreshold  int
 	RollbackWatched bool
+
+	// DBSnapshot is the latest database snapshot taken before an update of
+	// this container (docs/containers.md "Database snapshots"), nil when
+	// there is none. Restoring it is a separate action from Rollback.
+	DBSnapshot *dbSnapshotView
+}
+
+// dbSnapshotView is a database snapshot as shown next to Rollback. Pairing
+// says how the snapshot's application image relates to this container:
+// "current" (it runs that image now), "rollback" (Rollback switches back to
+// it) or "other" (neither).
+type dbSnapshotView struct {
+	ID          int64
+	Database    string
+	Volume      string
+	TakenAt     string
+	Size        string
+	PairedImage string
+	Pairing     string
+}
+
+func snapshotPairing(appImage, runningImage, previousImage string) string {
+	switch appImage {
+	case "":
+		return "other"
+	case runningImage:
+		return "current"
+	case previousImage:
+		return "rollback"
+	default:
+		return "other"
+	}
+}
+
+func humanBytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
 // shortImageRef shortens a raw image ID (e.g. "sha256:<64 hex chars>",
@@ -331,6 +377,7 @@ func handleContainers(st *store.Store, upd *updater.Updater, tpl *template.Templ
 		}
 
 		grouped := make(map[string][]containerView)
+		var runningImages map[string]string
 		for _, c := range records {
 			stack := c.Stack
 			if stack == "" {
@@ -351,7 +398,7 @@ func handleContainers(st *store.Store, upd *updater.Updater, tpl *template.Templ
 			}
 			watch, watchErr := st.GetRollbackWatch(r.Context(), c.Name)
 			watched := watchErr == nil && watch.ContainerID == c.ID && (watch.Status == "active" || watch.Status == "triggered")
-			grouped[stack] = append(grouped[stack], containerView{
+			view := containerView{
 				Name:               c.Name,
 				StateClass:         class,
 				StateLabel:         stateLabel(class),
@@ -369,7 +416,19 @@ func handleContainers(st *store.Store, upd *updater.Updater, tpl *template.Templ
 				RollbackWatched:    watched,
 				CrashCount:         watch.CrashCount,
 				CrashThreshold:     watch.Threshold,
-			})
+			}
+			if snap, ok, _ := st.LatestDBSnapshotForApp(r.Context(), c.Name); ok {
+				if runningImages == nil {
+					runningImages = upd.RunningImageIDs(r.Context())
+				}
+				view.DBSnapshot = &dbSnapshotView{
+					ID: snap.ID, Database: snap.SourceContainer, Volume: snap.Volume,
+					TakenAt: snap.CreatedAt.UTC().Format("2006-01-02 15:04 UTC"), Size: humanBytes(snap.SizeBytes),
+					PairedImage: shortImageRef(snap.AppImageDigest),
+					Pairing:     snapshotPairing(snap.AppImageDigest, runningImages[c.Name], c.PreviousImage),
+				}
+			}
+			grouped[stack] = append(grouped[stack], view)
 		}
 
 		names := make([]string, 0, len(grouped))

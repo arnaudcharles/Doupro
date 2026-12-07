@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/arnaudcharles/doupro/internal/backup"
 	"github.com/arnaudcharles/doupro/internal/docker"
 	"github.com/arnaudcharles/doupro/internal/events"
 	"github.com/arnaudcharles/doupro/internal/metrics"
@@ -42,6 +43,8 @@ type Updater struct {
 	operations   *operationGuard
 	selfBlockers func(context.Context, time.Time) ([]string, error)
 	shutdown     func()
+	snapshotter  *backup.Snapshotter
+	dataDir      string
 }
 
 // ConfigureSelfUpdate supplies dependencies that are wired after Updater.
@@ -93,6 +96,8 @@ func (u *Updater) Update(ctx context.Context, containerID, targetImage string, a
 		FromVersion: before.Config.Image, ToVersion: targetImage, Actor: actor, ActorID: actorID,
 		Message: fmt.Sprintf("updating %s: %s -> %s", name, before.Config.Image, targetImage),
 	})
+
+	u.snapshotBeforeUpdate(ctx, name, stack, previousImage)
 
 	result, err := u.recreate(ctx, containerID, before, targetImage)
 	if err != nil {
@@ -174,7 +179,7 @@ func (u *Updater) Update(ctx context.Context, containerID, targetImage string, a
 // then, so targeting it again fails with "no such container" — the exact
 // bug this two-ID split fixes.
 func (u *Updater) revert(ctx context.Context, kind, originalID, liveID string, before dockerInspect, name string, actor events.Actor, actorID string, cause error) error {
-	result, revertErr := u.recreate(ctx, liveID, before, before.Config.Image)
+	result, revertErr := u.recreate(ctx, liveID, before, revertTarget(before))
 	if revertErr != nil {
 		// Worst case: neither the operation nor the revert succeeded. This
 		// is logged as loudly as possible — there is no automatic recovery
@@ -218,6 +223,19 @@ func (u *Updater) revert(ctx context.Context, kind, originalID, liveID string, b
 		metrics.UpdatesTotal.WithLabelValues(stackOf(before.Config.Labels), "failed").Inc()
 	}
 	return fmt.Errorf("%s failed, reverted to previous image: %w", kind, cause)
+}
+
+// revertTarget is the image a failed Update or Rollback reverts to: the
+// exact image ID the original container ran, never its tag. By the time a
+// revert runs, a failed update of "app:latest" has already pulled the new
+// image under that tag, so reverting "to the tag" would re-pull and land on
+// the very image that just failed. recreate() skips the pull for an image
+// ID, and the image is still local because it was in use until moments ago.
+func revertTarget(before dockerInspect) string {
+	if before.Image != "" {
+		return before.Image
+	}
+	return before.Config.Image
 }
 
 // failBeforeRemoval handles failures while the original container still

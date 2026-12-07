@@ -99,6 +99,64 @@ While that post-update window is active, the row shows **Crash guard 0/3**
 Intentional clean exits do not. The count survives a DoUpRo restart, and a
 rollback already triggered before a restart resumes automatically.
 
+**Rollback does not restore your database's schema.** If the update you're
+rolling back ran a migration, the app you roll back to may not work
+against the schema a newer version left behind — DoUpRo can't know
+whether that's safe, so it never does it for you.
+
+### Database snapshots
+
+Rolling an application back does not roll back its database: if the newer
+version migrated the schema, the older one may crash against it. To keep a
+way back, opt a database in by labeling its container with the full Docker
+name of its data volume:
+
+```yaml
+services:
+  db:
+    image: postgres:16
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    labels:
+      # Compose prefixes volume names with the project name.
+      doupro.backup.volume: myapp_pgdata
+volumes:
+  pgdata:
+```
+
+From then on, right before DoUpRo updates any container of that stack, it
+stops the database, copies the volume to
+`<data dir>/backups/<stack>/<timestamp>.tar`, and starts the database
+again (a few seconds of downtime, so the copy is consistent). Only one
+container per stack may carry the label. DoUpRo keeps the newest 5
+snapshots per stack by default (`backup_retention_count` in the general
+settings) and skips the snapshot when less than 512 MiB is free. A failed
+snapshot never blocks the update; it is logged and notified.
+
+On the Containers page, the application container's row then shows its
+latest snapshot, with its date, size and how it pairs with the image:
+
+- **taken with the image it runs now**: restoring brings the database
+  back to the state this image last saw;
+- **taken with the image Rollback switches back to**: roll back first,
+  then restore, so the app and its database match;
+- **taken with another image**: neither the current nor the rollback
+  version; restore only if you know it's compatible.
+
+The **Restore DB snapshot** button is separate from Rollback on purpose.
+After a confirmation, it stops the database, replaces its volume with
+the snapshot, and starts it again. Every write made since the snapshot
+is lost. Nothing restores a snapshot automatically. From the CLI:
+
+```sh
+docker exec doupro doupro backups list
+docker exec doupro doupro backups restore <id> --yes
+```
+
+The restore runs in a short-lived helper container started from the
+DoUpRo image itself, with no network. If you put a socket proxy in front
+of Docker, it must allow container creation and the archive endpoint.
+
 ## Excluding a container from checks
 
 Add the label `doupro.enable=false` to a container (in your `docker-compose.yml`,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strconv"
 )
 
 type Access struct {
@@ -425,4 +426,36 @@ func (c *Client) GetGeneralSettings(ctx context.Context) (GeneralSettings, error
 
 func (c *Client) SetGeneralSettings(ctx context.Context, s GeneralSettings) error {
 	return c.do(ctx, "PATCH", "/api/v1/settings/general", nil, s, nil)
+}
+
+// DBSnapshot is one database-volume snapshot attempt (GET /api/v1/backups).
+type DBSnapshot struct {
+	ID              int64  `json:"id"`
+	Stack           string `json:"stack"`
+	Volume          string `json:"volume"`
+	SourceContainer string `json:"source_container"`
+	SizeBytes       int64  `json:"size_bytes"`
+	ChecksumSHA256  string `json:"checksum_sha256"`
+	AppContainer    string `json:"app_container"`
+	AppImageDigest  string `json:"app_image_digest"`
+	Status          string `json:"status"`
+	Error           string `json:"error,omitempty"`
+	CreatedAt       string `json:"created_at"`
+}
+
+// ListDBSnapshots returns snapshot attempts, newest first, optionally for
+// one stack.
+func (c *Client) ListDBSnapshots(ctx context.Context, stack string) ([]DBSnapshot, error) {
+	q := url.Values{}
+	if stack != "" {
+		q.Set("stack", stack)
+	}
+	var out []DBSnapshot
+	err := c.do(ctx, "GET", "/api/v1/backups", q, nil, &out)
+	return out, err
+}
+
+// RestoreDBSnapshot restores snapshot id into its database container.
+func (c *Client) RestoreDBSnapshot(ctx context.Context, id int64) error {
+	return c.do(ctx, "POST", "/api/v1/backups/"+strconv.FormatInt(id, 10)+"/restore", nil, nil, nil)
 }

@@ -104,6 +104,35 @@ var (
 		Name: "doupro_registry_version_cache_total",
 		Help: "Durable digest-to-version cache lookups by result.",
 	}, []string{"result"})
+
+	// DBSnapshotsTotal counts opt-in database-volume snapshot attempts
+	// (internal/backup), by stack and outcome.
+	DBSnapshotsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "doupro_db_snapshots_total",
+		Help: "Database-volume snapshot attempts, by stack and outcome.",
+	}, []string{"stack", "status"}) // status: "created" | "failed"
+
+	// DBSnapshotRestoresTotal counts manual snapshot restores, by stack
+	// and outcome. Never incremented automatically — a restore is always
+	// a deliberate, separate operator action.
+	DBSnapshotRestoresTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "doupro_db_snapshot_restores_total",
+		Help: "Manual database-snapshot restores, by stack and outcome.",
+	}, []string{"stack", "status"}) // status: "succeeded" | "failed"
+
+	// DBSnapshotDurationSeconds observes how long taking a snapshot took.
+	DBSnapshotDurationSeconds = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "doupro_db_snapshot_duration_seconds",
+		Help:    "Time to take a database-volume snapshot, by stack.",
+		Buckets: prometheus.ExponentialBuckets(1, 2, 12), // 1s .. ~34min
+	}, []string{"stack"})
+
+	// DBSnapshotBytes observes the size of successful snapshots.
+	DBSnapshotBytes = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "doupro_db_snapshot_bytes",
+		Help:    "Size of successful database-volume snapshots, by stack.",
+		Buckets: prometheus.ExponentialBuckets(1<<20, 4, 10), // 1MiB .. 256GiB
+	}, []string{"stack"})
 )
 
 // Registry is the collector set /metrics serves. A dedicated registry
@@ -133,6 +162,10 @@ func Register(st *store.Store) {
 		RegistryChecksTotal,
 		RegistryVersionResolutionsTotal,
 		RegistryVersionCacheTotal,
+		DBSnapshotsTotal,
+		DBSnapshotRestoresTotal,
+		DBSnapshotDurationSeconds,
+		DBSnapshotBytes,
 		newStoreCollector(st),
 	)
 }

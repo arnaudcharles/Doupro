@@ -21,6 +21,7 @@ type generalSettingsResponse struct {
 	CrashLoopThreshold     int `json:"crash_loop_threshold"`
 	CrashLoopWindowMinutes int `json:"crash_loop_window_minutes"`
 	LogsPageSize           int `json:"logs_page_size"`
+	BackupRetentionCount   int `json:"backup_retention_count"`
 }
 
 func handleGetGeneralSettings(st *store.Store) http.HandlerFunc {
@@ -43,9 +44,14 @@ func handleGetGeneralSettings(st *store.Store) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "internal_error", "failed to load logs settings")
 			return
 		}
+		retention, err := st.GetDBSnapshotRetention(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to load backup settings")
+			return
+		}
 		writeJSON(w, http.StatusOK, generalSettingsResponse{
 			CheckIntervalMinutes: minutes, CrashLoopThreshold: threshold, CrashLoopWindowMinutes: windowMinutes,
-			LogsPageSize: logsPageSize,
+			LogsPageSize: logsPageSize, BackupRetentionCount: retention,
 		})
 	}
 }
@@ -95,6 +101,18 @@ func handleSetGeneralSettings(st *store.Store, logger *events.Logger) http.Handl
 				fmt.Sprintf("logs_page_size must be %d-%d", store.MinLogsPageSize, store.MaxLogsPageSize))
 			return
 		}
+		if req.BackupRetentionCount == 0 {
+			if current, getErr := st.GetDBSnapshotRetention(r.Context()); getErr == nil {
+				req.BackupRetentionCount = current
+			} else {
+				req.BackupRetentionCount = store.DefaultDBSnapshotRetention
+			}
+		}
+		if req.BackupRetentionCount < store.MinDBSnapshotRetention || req.BackupRetentionCount > store.MaxDBSnapshotRetention {
+			writeError(w, http.StatusBadRequest, "invalid_request",
+				fmt.Sprintf("backup_retention_count must be %d-%d", store.MinDBSnapshotRetention, store.MaxDBSnapshotRetention))
+			return
+		}
 		if err := st.SetCheckIntervalMinutes(r.Context(), req.CheckIntervalMinutes); err != nil {
 			writeError(w, http.StatusInternalServerError, "internal_error", "failed to save settings")
 			return
@@ -105,6 +123,10 @@ func handleSetGeneralSettings(st *store.Store, logger *events.Logger) http.Handl
 		}
 		if err := st.SetLogsPageSize(r.Context(), req.LogsPageSize); err != nil {
 			writeError(w, http.StatusInternalServerError, "internal_error", "failed to save logs settings")
+			return
+		}
+		if err := st.SetDBSnapshotRetention(r.Context(), req.BackupRetentionCount); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to save backup settings")
 			return
 		}
 		logger.Emit(r.Context(), events.Event{Level: events.LevelInfo, Type: "settings.crashloop_changed", Actor: events.ActorUser, ActorID: auth.ActorFromContext(r.Context()), Message: fmt.Sprintf("automatic rollback policy set to %d crashes within %d minutes", req.CrashLoopThreshold, req.CrashLoopWindowMinutes), Metadata: map[string]any{"threshold": req.CrashLoopThreshold, "window_minutes": req.CrashLoopWindowMinutes}})

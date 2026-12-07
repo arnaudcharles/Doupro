@@ -15,7 +15,8 @@
     { "name": "notifications", "description": "Notification delivery log and channel configuration" },
     { "name": "settings", "description": "General, exclusions, notifications, and API key settings" },
     { "name": "stats", "description": "Current-state and recent-event summary" },
-    { "name": "logs", "description": "Structured event log" }
+    { "name": "logs", "description": "Structured event log" },
+    { "name": "backups", "description": "Opt-in database-volume snapshots and their manual restore" }
   ],
   "paths": {
     "/health": {
@@ -492,6 +493,38 @@
           }
         }
       }
+    },
+    "/api/v1/backups": {
+      "get": {
+        "tags": ["backups"],
+        "summary": "List database snapshots",
+        "description": "Every snapshot attempt, successful or failed, newest first. Snapshots are taken before updating a stack that has a container labeled doupro.backup.volume, and are never restored automatically.",
+        "parameters": [
+          { "name": "stack", "in": "query", "schema": { "type": "string" }, "description": "Only this stack" }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/DBSnapshot" } } } }
+          }
+        }
+      }
+    },
+    "/api/v1/backups/{id}/restore": {
+      "post": {
+        "tags": ["backups"],
+        "summary": "Restore a database snapshot",
+        "description": "Stops the snapshot's database container, replaces its volume's contents with the snapshot, and starts it again. Writes made since the snapshot are lost. Never part of rolling back an application container.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "format": "int64" }, "description": "Snapshot id" }
+        ],
+        "responses": {
+          "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StatusResponse" } } } },
+          "400": { "description": "Invalid snapshot id", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "404": { "description": "Snapshot not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "409": { "description": "Restore failed, or another operation is in progress on the database container", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+        }
+      }
     }
   },
   "components": {
@@ -665,7 +698,8 @@
           "check_interval_minutes": { "type": "integer", "minimum": 5 },
           "crash_loop_threshold": { "type": "integer", "minimum": 1, "maximum": 20, "default": 3 },
           "crash_loop_window_minutes": { "type": "integer", "minimum": 1, "maximum": 1440, "default": 10 },
-          "logs_page_size": { "type": "integer", "minimum": 50, "maximum": 1000, "default": 300 }
+          "logs_page_size": { "type": "integer", "minimum": 50, "maximum": 1000, "default": 300 },
+          "backup_retention_count": { "type": "integer", "minimum": 1, "maximum": 100, "default": 5, "description": "Database snapshots kept per stack" }
         }
       },
       "RollbackWatch": {
@@ -737,6 +771,22 @@
           "notifications_failed": { "type": "integer" },
           "schedules_active": { "type": "integer" },
           "containers_by_stack": { "type": "object", "additionalProperties": { "type": "integer" } }
+        }
+      },
+      "DBSnapshot": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "format": "int64" },
+          "stack": { "type": "string" },
+          "volume": { "type": "string" },
+          "source_container": { "type": "string", "description": "Database container name" },
+          "size_bytes": { "type": "integer", "format": "int64" },
+          "checksum_sha256": { "type": "string" },
+          "app_container": { "type": "string", "description": "Application container whose update triggered the snapshot" },
+          "app_image_digest": { "type": "string", "description": "Image ID that application ran when the snapshot was taken" },
+          "status": { "type": "string", "enum": ["created", "failed"] },
+          "error": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" }
         }
       },
       "LogEvent": {

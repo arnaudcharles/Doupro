@@ -70,6 +70,10 @@ Nothing happens without being logged, and nothing is ever a one-way door.
 - **Rollback that's always there.** Every update keeps the previous
   image and full container config on record. Manual rollback any time;
   automatic rollback if a container crash-loops after an update.
+  Rolling a container back does **not** roll back its database's schema
+  — see [`manuals/containers.md`](manuals/containers.md#database-snapshots) for
+  the opt-in, manual-restore database-volume snapshot that exists
+  alongside it.
 - **Notifications where you already are.** Telegram, Discord, Slack,
   ntfy, Gotify, or any generic webhook via a single URL scheme, with
   per-channel event/stack/container filters and a durable delivery queue.

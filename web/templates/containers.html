@@ -102,6 +102,20 @@
           {{end}}
         </div>
       </div>
+      {{with .DBSnapshot}}{{if $.CanWriteContainers}}
+      <div class="flex items-center gap-3 px-4 py-2 bg-gray-900/70 flex-wrap text-xs" data-db-snapshot="{{.ID}}">
+        <span class="text-gray-400 min-w-0 flex-1">
+          Database snapshot of <span class="text-gray-300">{{.Volume}}</span> ({{.Database}}), {{.TakenAt}}, {{.Size}}.
+          {{if eq .Pairing "current"}}Taken while this container ran the image it runs now.
+          {{else if eq .Pairing "rollback"}}<span class="text-state-warning">Taken with the image Rollback switches back to: roll back first, then restore, so the app and its database match.</span>
+          {{else}}<span class="text-state-warning">Taken with image {{.PairedImage}}, which this container neither runs nor can roll back to.</span>{{end}}
+        </span>
+        <form method="POST" action="/api/v1/backups/{{.ID}}/restore" class="db-restore-form"
+              data-confirm="Restore the database snapshot of {{.Volume}} from {{.TakenAt}}? {{.Database}} is stopped, its volume is replaced with the snapshot, and it is started again. Writes made since the snapshot are lost. The application container is not rolled back.">
+          <button type="submit" class="text-xs px-2 py-1 rounded border border-state-warning/50 text-state-warning hover:bg-state-warning/10">Restore DB snapshot</button>
+        </form>
+      </div>
+      {{end}}{{end}}
       {{end}}
     </div>
   </section>
@@ -150,6 +164,16 @@ if (updateAllBtn) {
 }
 document.querySelectorAll('.stack-update-all-btn').forEach((btn) => {
   btn.addEventListener('click', () => triggerUpdateAll(btn, btn.dataset.stackParam));
+});
+
+// Restoring a database snapshot is destructive: always confirm first. An
+// inline onsubmit handler would be blocked by the page's nonce-based CSP.
+document.querySelectorAll('form.db-restore-form').forEach((form) => {
+  form.addEventListener('submit', (e) => {
+    if (!window.confirm(form.dataset.confirm)) {
+      e.preventDefault();
+    }
+  });
 });
 </script>
 {{end}}

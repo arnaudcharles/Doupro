@@ -71,6 +71,10 @@ func categorize(eventType string) Category {
 		return CategoryPolicyExecuted
 	case eventType == "check.failed":
 		return CategoryCheckFailed
+	case strings.HasPrefix(eventType, "db_snapshot.restore"):
+		return CategoryRollbackManual // an operator-initiated restore, next to Rollback
+	case strings.HasPrefix(eventType, "db_snapshot."):
+		return CategoryUpdateFailed // a snapshot that failed before an update
 	default:
 		return Category(eventType)
 	}
