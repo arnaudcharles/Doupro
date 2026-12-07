@@ -1,6 +1,10 @@
 package updater
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/docker/docker/api/types/container"
+)
 
 func TestStableImageReference(t *testing.T) {
 	const (
@@ -25,5 +29,26 @@ func TestStableImageReference(t *testing.T) {
 				t.Fatalf("stableImageReference(%q, %q) = %q, want %q", tt.operation, tt.stored, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestRevertTargetIsTheImageIDNotTheTag(t *testing.T) {
+	const imageID = "sha256:247f7abff9f7097bbdab57df76fedd124d1e24a6ec4944fb5ef0ad128997ce05"
+	before := container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{Image: imageID},
+		Config:            &container.Config{Image: "app:latest"},
+	}
+	// After a failed update of app:latest the tag already points at the new
+	// image: reverting to it would land back on the version that just failed.
+	if got := revertTarget(before); got != imageID {
+		t.Fatalf("revertTarget() = %q, want the original image ID %q", got, imageID)
+	}
+
+	noID := container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{},
+		Config:            &container.Config{Image: "app:latest"},
+	}
+	if got := revertTarget(noID); got != "app:latest" {
+		t.Fatalf("revertTarget() without an image ID = %q, want the configured reference", got)
 	}
 }
