@@ -76,6 +76,8 @@ func RegisterRoutes(mux *http.ServeMux, st *store.Store, upd *updater.Updater, n
 	mux.Handle("POST /api/v1/auth/password", protected(passwordLimiter.wrap(handleChangePassword(st, logger))))
 	mux.Handle("GET /api/v1/containers", withPermission(store.PermissionReadContainers, http.HandlerFunc(handleListContainers(st, upd))))
 	mux.Handle("GET /api/v1/logs", withPermission(store.PermissionViewLogs, http.HandlerFunc(handleListLogs(st))))
+	mux.Handle("GET /api/v1/backups", withPermission(store.PermissionReadContainers, http.HandlerFunc(handleListDBSnapshots(st))))
+	mux.Handle("POST /api/v1/backups/{id}/restore", withPermission(store.PermissionWriteContainers, http.HandlerFunc(handleRestoreDBSnapshot(upd))))
 	// {name} is matched against the container *name*, not Docker's
 	// container ID, which changes on every recreate — the name is what
 	// stays stable and what operators actually refer to (docs/cli.md

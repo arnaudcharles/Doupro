@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/arnaudcharles/doupro/internal/backup"
 	"github.com/arnaudcharles/doupro/internal/docker"
 	"github.com/arnaudcharles/doupro/internal/events"
 	"github.com/arnaudcharles/doupro/internal/metrics"
@@ -42,6 +43,8 @@ type Updater struct {
 	operations   *operationGuard
 	selfBlockers func(context.Context, time.Time) ([]string, error)
 	shutdown     func()
+	snapshotter  *backup.Snapshotter
+	dataDir      string
 }
 
 // ConfigureSelfUpdate supplies dependencies that are wired after Updater.
@@ -93,6 +96,8 @@ func (u *Updater) Update(ctx context.Context, containerID, targetImage string, a
 		FromVersion: before.Config.Image, ToVersion: targetImage, Actor: actor, ActorID: actorID,
 		Message: fmt.Sprintf("updating %s: %s -> %s", name, before.Config.Image, targetImage),
 	})
+
+	u.snapshotBeforeUpdate(ctx, name, stack, previousImage)
 
 	result, err := u.recreate(ctx, containerID, before, targetImage)
 	if err != nil {

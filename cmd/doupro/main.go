@@ -40,6 +40,7 @@ func main() {
 		versionCmd(),
 		healthcheckCmd(),
 		selfUpdateHelperCmd(),
+		dbRestoreHelperCmd(),
 		containersCmd(),
 		updateCmd(),
 		updateAllCmd(),
@@ -51,6 +52,7 @@ func main() {
 		settingsCmd(),
 		usersCmd(),
 		apiKeysCmd(),
+		backupsCmd(),
 	)
 
 	if err := root.Execute(); err != nil {

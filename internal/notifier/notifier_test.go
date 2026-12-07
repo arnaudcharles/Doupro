@@ -281,3 +281,15 @@ func TestSetChannelsRenamingWithAnAddedChannelReturnsErrChannelNeedsURL(t *testi
 		t.Fatalf("internal=%+v err=%v", internal, err)
 	}
 }
+
+func TestCategorizeDBSnapshotEvents(t *testing.T) {
+	for event, want := range map[string]Category{
+		"db_snapshot.failed":            CategoryUpdateFailed,
+		"db_snapshot.restore_failed":    CategoryRollbackManual,
+		"db_snapshot.restore_succeeded": CategoryRollbackManual,
+	} {
+		if got := categorize(event); got != want {
+			t.Errorf("categorize(%q) = %q, want %q", event, got, want)
+		}
+	}
+}

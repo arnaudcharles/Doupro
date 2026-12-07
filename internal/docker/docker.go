@@ -89,6 +89,15 @@ func New(socketPath, dockerHubUsername, dockerHubPassword string) (*Client, erro
 	return &Client{cli: cli, socketPath: socketPath, dockerHubUsername: dockerHubUsername, dockerHubPassword: dockerHubPassword}, nil
 }
 
+// NewWithClient wraps an already-built Engine API client — used by other
+// packages' tests to point a *Client at an httptest server standing in
+// for the daemon, the same technique this package's own tests use (see
+// fakeEngineClient in docker_test.go), without exposing Client's private
+// fields outside this package.
+func NewWithClient(cli *dockerclient.Client, socketPath string) *Client {
+	return &Client{cli: cli, socketPath: socketPath}
+}
+
 // SocketPath is the host socket path mounted into a self-update helper.
 func (c *Client) SocketPath() string { return c.socketPath }
 
@@ -449,6 +458,70 @@ func (c *Client) WaitHealthy(ctx context.Context, id string, timeout, stabilityW
 			}
 		}
 	}
+}
+
+// CopyFromContainer streams srcPath out of a running or stopped
+// container as a tar archive — used by internal/backup to read a mounted
+// volume's contents without spawning a helper container. The caller must
+// close the returned reader.
+func (c *Client) CopyFromContainer(ctx context.Context, containerID, srcPath string) (io.ReadCloser, error) {
+	rc, _, err := c.cli.CopyFromContainer(ctx, containerID, srcPath)
+	if err != nil {
+		return nil, fmt.Errorf("copy %s from container %s: %w", srcPath, containerID, err)
+	}
+	return rc, nil
+}
+
+// WaitExited blocks until a started container (typically a short-lived
+// helper, e.g. internal/backup's snapshot/restore helper) exits, and
+// returns its exit code. Callers treat a non-zero code as failure.
+func (c *Client) WaitExited(ctx context.Context, id string) (int64, error) {
+	statusCh, errCh := c.cli.ContainerWait(ctx, id, container.WaitConditionNotRunning)
+	select {
+	case err := <-errCh:
+		return -1, fmt.Errorf("wait for container %s to exit: %w", id, err)
+	case status := <-statusCh:
+		if status.Error != nil && status.Error.Message != "" {
+			return status.StatusCode, fmt.Errorf("container %s exited with error: %s", id, status.Error.Message)
+		}
+		return status.StatusCode, nil
+	case <-ctx.Done():
+		return -1, ctx.Err()
+	}
+}
+
+// Logs returns the combined stdout/stderr of a container as a single
+// string, for surfacing a short-lived helper's failure reason in an
+// event message. Truncated to a sane size by the caller if needed.
+func (c *Client) Logs(ctx context.Context, id string) (string, error) {
+	rc, err := c.cli.ContainerLogs(ctx, id, container.LogsOptions{ShowStdout: true, ShowStderr: true})
+	if err != nil {
+		return "", fmt.Errorf("read logs for container %s: %w", id, err)
+	}
+	defer rc.Close() //nolint:errcheck // best-effort read, nothing to recover
+
+	raw, err := io.ReadAll(rc)
+	if err != nil {
+		return "", fmt.Errorf("read logs for container %s: %w", id, err)
+	}
+	return stripDockerLogHeaders(raw), nil
+}
+
+// stripDockerLogHeaders removes the 8-byte multiplexing header Docker
+// prepends to each frame when a container has no TTY (the case for every
+// helper container this package creates), leaving plain text.
+func stripDockerLogHeaders(raw []byte) string {
+	var out strings.Builder
+	for len(raw) >= 8 {
+		size := int(raw[4])<<24 | int(raw[5])<<16 | int(raw[6])<<8 | int(raw[7])
+		raw = raw[8:]
+		if size > len(raw) {
+			size = len(raw)
+		}
+		out.Write(raw[:size])
+		raw = raw[size:]
+	}
+	return out.String()
 }
 
 func statusOf(info container.InspectResponse) string {

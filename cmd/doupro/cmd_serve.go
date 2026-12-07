@@ -17,6 +17,7 @@ import (
 	doupro "github.com/arnaudcharles/doupro"
 	"github.com/arnaudcharles/doupro/internal/api"
 	"github.com/arnaudcharles/doupro/internal/auth"
+	"github.com/arnaudcharles/doupro/internal/backup"
 	"github.com/arnaudcharles/doupro/internal/config"
 	"github.com/arnaudcharles/doupro/internal/crashloop"
 	"github.com/arnaudcharles/doupro/internal/docker"
@@ -212,6 +213,7 @@ func serve() error {
 	}
 	notif := notifier.New(st, logger)
 	upd := updater.New(dockerClient, st, logger, notif)
+	upd.ConfigureBackups(backup.New(dockerClient, st, logger), cfg.DataDir)
 	crashMonitor := crashloop.New(dockerClient, st, upd, logger)
 	metrics.Register(st)
 

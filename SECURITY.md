@@ -52,6 +52,17 @@ Primary boundaries and how DoUpRo is expected to treat each one:
 4. **DoUpRo ↔ notification services** — outbound only, URLs/tokens treated
    as secrets, payloads never include credentials.
 
+Rolling a container back to a previous image is **not** the same as
+rolling back that database's schema. DoUpRo has no way to know whether a
+schema migration run by a newer version is safe to leave in place against
+an older application image, so it never attempts an automatic database
+rollback. The opt-in database-volume snapshot feature
+([`manuals/containers.md`](manuals/containers.md#database-snapshots)) is a
+manual-restore safety net, not a rollback: restoring one can itself lose
+writes made after the snapshot was taken, and compatibility between a
+restored snapshot and whatever application image is currently running is
+the operator's call, surfaced but never made automatically.
+
 ## Non-negotiable rules for code in this repository
 
 These apply to every contributor working in this repo.
